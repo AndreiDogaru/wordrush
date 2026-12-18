@@ -7,10 +7,10 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
+# Import every module that defines tables here, so autogenerate can see them.
+import app.rooms.infrastructure  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from app.database import Base
 from app.settings import get_settings
-
-# Import every module that defines tables here, so autogenerate can see them.
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logging.getLogger("alembic.runtime.plugins").setLevel(logging.WARNING)
