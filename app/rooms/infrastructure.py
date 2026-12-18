@@ -4,10 +4,11 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
-from app.rooms.domain import NICKNAME_MAX_LENGTH, ROOM_CODE_LENGTH
+from app.rooms.domain import NICKNAME_MAX_LENGTH, ROOM_CODE_LENGTH, Room
 
 # A SHA-256 hash written as hex is always 64 characters.
 TOKEN_HASH_LENGTH = 64
@@ -49,3 +50,19 @@ class PlayerTable(Base):
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # None while the player is still in the room.
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SqlRoomRepository:
+    """Keeps rooms in Postgres. Never commits: each request's transaction does."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, room: Room) -> None:
+        raise NotImplementedError
+
+    async def get_by_code(self, code: str, *, for_update: bool = False) -> Room | None:
+        raise NotImplementedError
+
+    async def save(self, room: Room) -> None:
+        raise NotImplementedError

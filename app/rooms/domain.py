@@ -4,7 +4,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Self
+from typing import Protocol, Self
 from uuid import UUID, uuid4
 
 MAX_PLAYERS = 8
@@ -34,6 +34,14 @@ class RoomFullError(Exception):
 
 class PlayerNotInRoomError(Exception):
     """Raised when a player isn't in the room, or has already left it."""
+
+
+class RoomNotFoundError(Exception):
+    """Raised when no room has the requested code."""
+
+
+class InvalidPlayerTokenError(Exception):
+    """Raised when a token belongs to no player in the room who hasn't left."""
 
 
 def new_room_code() -> str:
@@ -150,3 +158,23 @@ class Room:
     def _find(self, player_id: UUID | None) -> Player | None:
         """The player with this id, whether or not they left, or None."""
         return next((player for player in self.players if player.id == player_id), None)
+
+
+class RoomRepository(Protocol):
+    """Where rooms are kept. A room always comes with all its players, left or not."""
+
+    async def add(self, room: Room) -> None:
+        """Store a new room and its players."""
+        ...
+
+    async def get_by_code(self, code: str, *, for_update: bool = False) -> Room | None:
+        """The room with this code, or None.
+
+        for_update=True locks the room until the request's transaction ends, so two
+        requests changing the same room take turns instead of overwriting each other.
+        """
+        ...
+
+    async def save(self, room: Room) -> None:
+        """Store the changes to a room: new players, players who left, the host."""
+        ...
