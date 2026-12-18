@@ -7,9 +7,8 @@ from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from app.rooms.domain import NICKNAME_MAX_LENGTH, ROOM_CODE_LENGTH
 
-ROOM_CODE_LENGTH = 10
-NICKNAME_MAX_LENGTH = 20
 # A SHA-256 hash written as hex is always 64 characters.
 TOKEN_HASH_LENGTH = 64
 
