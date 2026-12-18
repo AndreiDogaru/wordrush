@@ -34,7 +34,7 @@ Creating and joining rooms over HTTP.
 - Joining by code with a nickname returns a player token. Joining fails clearly when the room has 8 players who haven't left, or the code doesn't exist.
 - Two players in one room can't have the same nickname, ignoring case and surrounding spaces. Empty nicknames are refused.
 - A player can read the room's state (players, host) with their token. Without a valid token for that room, the answer is 401 or 404.
-- Leaving is final for the current game (once games exist). When the host leaves, the player who joined next becomes host.
+- Leaving is final for the current game (once games exist): the player's token stops working, and coming back means joining again as a new player. When the host leaves, the player who joined next becomes host.
 - Only a hash of each token is stored.
 
 **Suggested split:** Claude writes the tests, Andrei writes the code. It's close to what the todo app taught, now async.

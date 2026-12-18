@@ -30,14 +30,16 @@ Andrei writes some of the code himself. For each milestone or part of one:
 
 ## Workflow
 
-Andrei reviews changes locally in the IDE before they are committed. `main` is protected, so every change goes through a pull request.
+Andrei reviews changes locally in the IDE before they are committed. `main` is protected, so every change goes through a pull request. A milestone is built as a stack of branches, one per part, and only the top one is pushed (`docs/decisions/0006-stacked-branches.md`).
 
-1. Create a branch from an up-to-date `main` and make the change.
-2. Run what CI runs: the commands in `.github/workflows/ci.yml`.
-3. Leave the changes uncommitted, summarise them, and wait for Andrei's approval. Edits made after approval need approval again.
-4. Once approved, commit, push and open the pull request with `gh pr create`. Its description says `Closes #<issue>`.
-5. Turn on auto-merge, which merges when CI is green: `gh pr merge --auto --squash`
-6. If CI fails, fix it and return to step 3. Once merged, switch to `main`, pull, and delete the local branch.
+1. Plan the stack with the milestone: one branch per part, named `<milestone>/<n>-<part>` (for example `rooms/1-tables`, `rooms/2-domain-tests`, `rooms/3-domain`). Failing tests and the code that passes them are separate branches. Docs go on the last one.
+2. Create the first branch from an up-to-date `main`, and each later one from the branch below it.
+3. Run what CI runs: the commands in `.github/workflows/ci.yml`. Ruff and Pyright pass on every branch; pytest may fail only on a branch of failing tests.
+4. Leave the changes uncommitted, summarise them, and wait for Andrei's approval. Edits made after approval need approval again. Once approved, commit and start the next branch.
+5. To fix a lower branch, commit the fix there, then run `git rebase` from the top branch: `rebase.updateRefs` is on, so every branch above moves too.
+6. When the top branch is done and green, push only it and open the pull request with `gh pr create`. Its description lists the stack and says `Closes #<issue>`.
+7. Turn on auto-merge, which merges when CI is green: `gh pr merge --auto --squash`
+8. If CI fails, fix it on the branch the problem belongs to and return to step 4. Once merged, switch to `main`, pull, and delete every branch of the stack.
 
 - Andrei is the sole author of every commit and pull request. Commit with the configured Git identity, and end messages with the description itself, leaving out co-author and "Generated with" lines.
 
