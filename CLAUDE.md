@@ -33,7 +33,7 @@ Andrei writes some of the code himself. For each milestone or part of one:
 Andrei reviews changes locally in the IDE before they are committed. `main` is protected, so every change goes through a pull request.
 
 1. Create a branch from an up-to-date `main` and make the change.
-2. Run what CI runs: the commands in `.github/workflows/ci.yml` (from milestone 1).
+2. Run what CI runs: the commands in `.github/workflows/ci.yml`.
 3. Leave the changes uncommitted, summarise them, and wait for Andrei's approval. Edits made after approval need approval again.
 4. Once approved, commit, push and open the pull request with `gh pr create`. Its description says `Closes #<issue>`.
 5. Turn on auto-merge, which merges when CI is green: `gh pr merge --auto --squash`
@@ -43,4 +43,12 @@ Andrei reviews changes locally in the IDE before they are committed. `main` is p
 
 ## Code
 
-Milestone 1 adds the code conventions here, starting from the todo app's (`../todo-app/CLAUDE.md`), adapted for async SQLAlchemy and this project.
+- Follow the FastAPI guide in `.claude/skills/fastapi`. It is a link into `.venv`, so run `uv sync` first if it is missing. Where it prefers SQLModel, this project uses SQLAlchemy directly (`docs/decisions/0001-stack.md`).
+- Domain-driven design: each feature is a package under `app/` with `domain.py`, `application.py`, `infrastructure.py` and `api.py`, as in the todo app. `domain.py` imports only the standard library. Shared infrastructure lives in `app/database.py`, `app/redis.py` and `app/settings.py`.
+- Async all the way: `async def` routes, dependencies and repositories, using `AsyncSession`. Never call blocking code inside `async def`.
+- Domain code gets the time from a `Clock` (`app/clock/domain.py`), never from `datetime.now()`. Routes receive it as `ClockDep`, and tests control it with the `clock` fixture.
+- Write the failing test first. Test use cases through HTTP (later WebSockets) with the `client` fixture; test domain rules with plain unit tests too. Tests run against the Postgres and Redis from `docker compose up -d`. Tables are emptied after each test that uses `client` (`docs/decisions/0003-clean-database-per-test.md`).
+- Table classes inherit from `Base` in `app/database.py`. After changing one, run `uv run alembic revision --autogenerate -m "..."`, then read and correct the generated file: existing rows need values for new columns. Import new table modules in `migrations/env.py`.
+- Each request is one transaction, committed in `app/database.py`, so repositories never commit.
+- Declare dependency aliases with the `type` keyword (`type SessionDep = Annotated[...]`).
+- Strict Pyright: where a library's own types are incomplete, use a targeted `# pyright: ignore[rule]` with a comment saying why.

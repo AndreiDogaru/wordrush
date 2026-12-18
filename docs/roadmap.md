@@ -2,7 +2,7 @@
 
 The milestones from [design.md](design.md), in order. Each fits one Claude Code session and ends in one pull request that closes its GitHub issue. A milestone's detailed plan is written at the start of its own session, from this page and the design.
 
-Progress lives in the issues, not here. Change this page only when the plan itself changes.
+Milestone N is [issue #N](https://github.com/AndreiDogaru/wordrush/issues?q=label%3Amilestone): milestone 3 is issue #3. Progress lives in the issues, not here. Change this page only when the plan itself changes.
 
 **Suggested split** says who might write the code (see "Sharing the coding" in the design). Andrei decides at the start of each session.
 

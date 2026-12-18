@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The checks only need to read the code.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The name "checks" is what the rules on main wait for. Keep it.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # The tests need a real Postgres and Redis, as on the Mac. The tests' default
+    # addresses point at localhost, so no settings are needed.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: wordrush
+          POSTGRES_PASSWORD: wordrush
+          POSTGRES_DB: wordrush_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wordrush -d wordrush_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      # Actions are pinned to exact commits, so their code can't change unnoticed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check
+
+      - name: Check formatting
+        run: uv run ruff format --check
+
+      - name: Check types
+        run: uv run pyright
+
+      - name: Test
+        run: uv run pytest
