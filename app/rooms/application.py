@@ -3,7 +3,16 @@
 from dataclasses import dataclass
 
 from app.clock.domain import Clock
-from app.rooms.domain import Player, Room, RoomRepository
+from app.rooms.domain import (
+    InvalidPlayerTokenError,
+    Player,
+    Room,
+    RoomNotFoundError,
+    RoomRepository,
+    hash_token,
+    new_player_token,
+    new_room_code,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,11 +42,27 @@ class RoomService:
 
     async def create(self, nickname: str) -> NewPlayer:
         """Create a room with a new code. Its creator is the host."""
-        raise NotImplementedError
+        token = new_player_token()
+        room = Room.create(
+            code=new_room_code(),
+            nickname=nickname,
+            token_hash=hash_token(token),
+            now=self._clock.now(),
+        )
+        await self._repository.add(room)
+        return NewPlayer(room=room, player=room.players[0], token=token)
 
     async def join(self, code: str, nickname: str) -> NewPlayer:
         """Join the room with this code. Raises RoomNotFoundError if there's none."""
-        raise NotImplementedError
+        room = await self._repository.get_by_code(code, for_update=True)
+        if room is None:
+            raise RoomNotFoundError(code)
+        token = new_player_token()
+        new_player = room.join(
+            nickname=nickname, token_hash=hash_token(token), now=self._clock.now()
+        )
+        await self._repository.save(room)
+        return NewPlayer(room=room, player=new_player, token=token)
 
     async def authenticate(self, code: str, token: str) -> PlayerInRoom:
         """The player in this room with this token, who hasn't left.
@@ -45,8 +70,26 @@ class RoomService:
         Raises RoomNotFoundError, or InvalidPlayerTokenError when the token belongs
         to nobody in this room, belongs to another room, or to a player who left.
         """
-        raise NotImplementedError
+        room = await self._repository.get_by_code(code)
+        if room is None:
+            raise RoomNotFoundError(code)
+        return PlayerInRoom(room=room, player=_player_with_token(room, token))
 
     async def leave(self, code: str, token: str) -> None:
         """The player with this token leaves the room, for good."""
-        raise NotImplementedError
+        # Locked like join, so a leave and a join can't overwrite each other's host.
+        room = await self._repository.get_by_code(code, for_update=True)
+        if room is None:
+            raise RoomNotFoundError(code)
+        player = _player_with_token(room, token)
+        room.leave(player.id, now=self._clock.now())
+        await self._repository.save(room)
+
+
+def _player_with_token(room: Room, token: str) -> Player:
+    """The player in the room with this token who hasn't left."""
+    token_hash = hash_token(token)
+    for player in room.present_players:
+        if player.token_hash == token_hash:
+            return player
+    raise InvalidPlayerTokenError

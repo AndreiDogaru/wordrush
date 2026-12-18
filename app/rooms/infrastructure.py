@@ -3,12 +3,12 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
-from app.rooms.domain import NICKNAME_MAX_LENGTH, ROOM_CODE_LENGTH, Room
+from app.rooms.domain import NICKNAME_MAX_LENGTH, ROOM_CODE_LENGTH, Player, Room
 
 # A SHA-256 hash written as hex is always 64 characters.
 TOKEN_HASH_LENGTH = 64
@@ -59,10 +59,70 @@ class SqlRoomRepository:
         self._session = session
 
     async def add(self, room: Room) -> None:
-        raise NotImplementedError
+        # The tables have no relationship() between them, so SQLAlchemy doesn't know
+        # rooms must be inserted before the players that point at them. flush sends
+        # the room's INSERT now, without committing.
+        self._session.add(_to_room_row(room))
+        await self._session.flush()
+        # host_id already points at a player inserted only now: that foreign key is
+        # checked at commit instead (see RoomTable.host_id).
+        self._session.add_all(_to_player_row(room, player) for player in room.players)
 
     async def get_by_code(self, code: str, *, for_update: bool = False) -> Room | None:
-        raise NotImplementedError
+        statement = select(RoomTable).where(RoomTable.code == code)
+        if for_update:
+            # SELECT ... FOR UPDATE: another request asking for this room with
+            # for_update waits here until this request's transaction ends.
+            statement = statement.with_for_update()
+        room_row = await self._session.scalar(statement)
+        if room_row is None:
+            return None
+        player_rows = await self._session.scalars(
+            select(PlayerTable)
+            .where(PlayerTable.room_id == room_row.id)
+            .order_by(PlayerTable.join_number)
+        )
+        return Room(
+            id=room_row.id,
+            code=room_row.code,
+            created_at=room_row.created_at,
+            host_id=room_row.host_id,
+            players=[_to_player(row) for row in player_rows],
+        )
 
     async def save(self, room: Room) -> None:
-        raise NotImplementedError
+        # merge inserts a row whose id is new and updates one that exists. The rows
+        # get_by_code loaded are still in this session, so it finds those without
+        # asking Postgres again.
+        await self._session.merge(_to_room_row(room))
+        for player in room.players:
+            await self._session.merge(_to_player_row(room, player))
+
+
+def _to_room_row(room: Room) -> RoomTable:
+    return RoomTable(
+        id=room.id, code=room.code, host_id=room.host_id, created_at=room.created_at
+    )
+
+
+def _to_player_row(room: Room, player: Player) -> PlayerTable:
+    return PlayerTable(
+        id=player.id,
+        room_id=room.id,
+        nickname=player.nickname,
+        join_number=player.join_number,
+        token_hash=player.token_hash,
+        joined_at=player.joined_at,
+        left_at=player.left_at,
+    )
+
+
+def _to_player(row: PlayerTable) -> Player:
+    return Player(
+        id=row.id,
+        nickname=row.nickname,
+        join_number=row.join_number,
+        token_hash=row.token_hash,
+        joined_at=row.joined_at,
+        left_at=row.left_at,
+    )
