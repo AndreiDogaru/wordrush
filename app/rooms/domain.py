@@ -1,5 +1,7 @@
 """Domain layer: rooms, players and their rules. Imports only the standard library."""
 
+import hashlib
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Self
@@ -36,22 +38,27 @@ class PlayerNotInRoomError(Exception):
 
 def new_room_code() -> str:
     """A random room code: ROOM_CODE_LENGTH characters from ROOM_CODE_ALPHABET."""
-    raise NotImplementedError
+    return "".join(secrets.choice(ROOM_CODE_ALPHABET) for _ in range(ROOM_CODE_LENGTH))
 
 
 def new_player_token() -> str:
     """A random secret for a player's browser to keep, safe to put in a header."""
-    raise NotImplementedError
+    return secrets.token_urlsafe(32)
 
 
 def hash_token(token: str) -> str:
     """The SHA-256 hash of a token, as 64 hex characters. Only this is stored."""
-    raise NotImplementedError
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def clean_nickname(nickname: str) -> str:
     """The nickname without surrounding spaces. Refuses empty and too long ones."""
-    raise NotImplementedError
+    nickname = nickname.strip()
+    if not nickname:
+        raise EmptyNicknameError
+    if len(nickname) > NICKNAME_MAX_LENGTH:
+        raise NicknameTooLongError
+    return nickname
 
 
 @dataclass(kw_only=True)
@@ -66,7 +73,8 @@ class Player:
 
     @property
     def has_left(self) -> bool:
-        raise NotImplementedError
+        """True if the player has left the room."""
+        return self.left_at is not None
 
 
 @dataclass(kw_only=True)
@@ -82,21 +90,63 @@ class Room:
     @classmethod
     def create(cls, code: str, nickname: str, token_hash: str, now: datetime) -> Self:
         """A new room whose only player, its creator, is the host."""
-        raise NotImplementedError
+        creator = Player(
+            nickname=clean_nickname(nickname),
+            join_number=1,
+            token_hash=token_hash,
+            joined_at=now,
+        )
+        return cls(
+            code=code,
+            created_at=now,
+            players=[creator],
+            host_id=creator.id,
+        )
 
     @property
     def present_players(self) -> list[Player]:
         """The players who haven't left, in join order."""
-        raise NotImplementedError
+        return [player for player in self.players if not player.has_left]
 
     @property
     def host(self) -> Player | None:
-        raise NotImplementedError
+        """The player who is currently the host, or None if the room is empty."""
+        return self._find(self.host_id)
 
     def join(self, nickname: str, token_hash: str, now: datetime) -> Player:
         """Add a player and return them. They become host if the room has none."""
-        raise NotImplementedError
+        # Check what was sent before the room's state, and only ever use the clean form.
+        nickname = clean_nickname(nickname)
+        if len(self.present_players) >= MAX_PLAYERS:
+            raise RoomFullError
+        if any(
+            other.nickname.casefold() == nickname.casefold()
+            for other in self.present_players
+        ):
+            raise NicknameTakenError
+        # From everyone who ever joined, so a number is never given out twice.
+        last_number = max((other.join_number for other in self.players), default=0)
+        player = Player(
+            nickname=nickname,
+            join_number=last_number + 1,
+            token_hash=token_hash,
+            joined_at=now,
+        )
+        self.players.append(player)
+        if self.host_id is None:
+            self.host_id = player.id
+        return player
 
     def leave(self, player_id: UUID, now: datetime) -> None:
         """Mark a player as left. If they were host, the next to join takes over."""
-        raise NotImplementedError
+        player = self._find(player_id)
+        if player is None or player.has_left:
+            raise PlayerNotInRoomError
+        player.left_at = now
+        if self.host_id == player_id:
+            remaining = self.present_players
+            self.host_id = remaining[0].id if remaining else None
+
+    def _find(self, player_id: UUID | None) -> Player | None:
+        """The player with this id, whether or not they left, or None."""
+        return next((player for player in self.players if player.id == player_id), None)
